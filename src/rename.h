@@ -16,12 +16,14 @@ static const u64 R_SETNAME = 0x27C4DA0, R_SETNUM = 0x27C4F50;  // (character, sl
 static const u8 S_SET[7] = {0x56,0x57,0x53,0x85,0xC9,0x0F,0x84};
 typedef void (*SetCase)(u32, u32, u32);
 typedef void (*KeyFn)(DWORD, WORD, BYTE, BOOL, BOOL, BOOL, BOOL);
+struct VhPad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT thumbLX, thumbLY, thumbRX, thumbRY; };  // ViceHook's
 static struct {
     void (*scriptRegister)(HMODULE, void (*)()); void (*scriptWait)(DWORD); void (*keyboardHandlerRegister)(KeyFn); void (*blockGameInput)(uint32_t);
     void (*drawRect)(float, float, float, float, uint32_t); void (*drawText)(const char*, float, float, float, uint32_t, int); float (*getTextWidth)(const char*, float);
     int (*textLabelGet)(uint32_t, char*, int);
     void (*nativeInit)(uint64_t); uint64_t* (*nativeCall)();  // may be missing: the box is then in English
     int (*createFont)(const char*, int, BOOL); void (*drawTextFont)(const char*, float, float, float, uint32_t, int, int); float (*getTextWidthFont)(const char*, float, int);  // may be missing: ViceHook's plain font
+    BOOL (*getPadState)(VhPad*);  // may be missing: the other two readings stay
     void (*drawPoly)(const float*, int, uint32_t);  // may be missing: square keys
 } V;
 bool g_on = true; static HMODULE g_self = 0;
@@ -213,7 +215,35 @@ static void paste(std::wstring t) {
     wchar_t b[1100]; int n = FoldStringW(MAP_PRECOMPOSED, t.c_str(), (int)t.size(), b, 1100); if (n > 0) t.assign(b, n);  // e + accent: one letter
     g_dead = 0; for (wchar_t c : t) insert(c == L'\t' ? L' ' : c);
 }
-static int g_done = 0;  // 1 = Enter, 2 = Esc
+static int g_done = 0;  // 1 = Enter or A / Cross, 2 = Esc or B / Circle
+// ---- controller: A / Cross saves, B / Circle cancels ----
+// Three places, as none of them has every pad: what the shield hides from the game while the box is open; the game's own pads, where the
+// layer puts all it reads (a DualSense read by LMB itself, too), as in Hair Control; and ViceHook's reading, for the pads XInput knows.
+static const u64 R_PADS = 0x9AB1CE0, R_PAD_VT = 0x65F1CC0; static const int PAD_SIZE = 0x4B0, PADS_N = 4;  // {type, .., +45C connected, +4A8 buttons: 5 = B, 6 = A}
+static const WORD PAD_A = 0x1000, PAD_B = 0x2000;  // XInput's
+static WORD pads() {  // script thread: which of the two are down
+    DWORD front = 0; GetWindowThreadProcessId(GetForegroundWindow(), &front); if (front != GetCurrentProcessId()) return 0;
+    WORD r = 0; const LONG64 now = (LONG64)GetTickCount64(); if (now - shield::g_a < 150) r |= PAD_A; if (now - shield::g_b < 150) r |= PAD_B;
+    for (int i = 0; g_game && i < PADS_N; i++) {
+        u8 d[PAD_SIZE];
+        if (!peek(g_game + R_PADS + i * PAD_SIZE, d, PAD_SIZE) || *(u64*)d != (u64)g_game + R_PAD_VT || !d[0x45C]) continue;
+        const u32 b = *(u32*)(d + 0x4A8); if (b >> 6 & 1) r |= PAD_A; if (b >> 5 & 1) r |= PAD_B;
+    }
+    VhPad v = {}; if (V.getPadState && V.getPadState(&v)) r |= v.buttons & (PAD_A | PAD_B);
+    return r;
+}
+static bool any_key() { for (int k = 1; k < 255; k++) if ((k < 0xC3 || k > 0xDA) && GetAsyncKeyState(k) < 0) return true; return false; }  // C3..DA: the pad's own
+#ifndef REN_PADS  // the tests give their own
+#define REN_PADS pads
+#define REN_ANY_KEY any_key
+#endif
+static ULONGLONG g_up = 0; static bool g_armed = false;
+static void pad_step(ULONGLONG now) {  // while the box is open. A press only counts once both have been up for a moment: A may still be down from opening the box
+    const WORD b = REN_PADS(); if (REN_ANY_KEY()) { g_up = 0; g_armed = false; return; }  // the layers turn keys into pad buttons: typing must not close the box
+    if (!b) { if (!g_up) g_up = now; if (now - g_up >= 100) g_armed = true; return; }
+    if (g_armed && !g_done) g_done = b & PAD_B ? 2 : 1;
+    g_up = 0; g_armed = false;
+}
 // The game's own BACK keys (Ctrl and Backspace on LMB) leave the box too, but only once there is no text left. Backspace: a new press,
 // so that holding it down to clear the name does not close the box. Ctrl: when it is let go with no other key in between, for Ctrl+V.
 static bool g_ctrl = false;
@@ -331,7 +361,7 @@ static void begin() {
     language();
     std::wstring page = wide(game_text(0xC2C6A68B, g_words->page)); if (!page.empty()) CharUpperW(&page[0]); g_page = utf8(page);  // "Saved Outfits"
     char h[256]; snprintf(h, sizeof h, g_words->hint, game_text(GENERIC, "Outfit").c_str()); g_hint = h;
-    g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; memset(g_fresh, 0, sizeof g_fresh);
+    g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; g_up = 0; g_armed = false; memset(g_fresh, 0, sizeof g_fresh);
     char b[256] = ""; const char* t = find(g_was); if (!t && g_was != GENERIC && V.textLabelGet(g_was, b, sizeof b) > 0) t = b;
     if (t) g_text = clean(wide(t)); g_caret = g_text.size(); g_all = !g_text.empty();
     g_start = g_text; g_known = !g_text.empty() || g_was == GENERIC;  // else its name is lost: Enter gives it a number again
@@ -362,12 +392,14 @@ static void tick() {
     }
     if (s == ASKED) { begin(); s = OPEN; held = true; }
     if (s != CLOSED && now - (ULONGLONG)g_poll > 5000) { say("rename: the menu is gone, box closed"); InterlockedExchange(&g_state, CLOSED); s = CLOSED; }
+    if (s == OPEN) pad_step(now);
     if (s == OPEN && g_done) { finish(); s = g_state; }
     if (s == OPEN) draw();
     if (s != CLOSED) close = now;
     if (!held) return;
-    // the game gets its keys back once the keys that close the box are up again (5 s at most): Ctrl and Backspace are its BACK
+    // the game gets its keys back once the keys that close the box are up again (5 s at most): Ctrl, Backspace and B / Circle are its BACK
     bool down = false; for (int k : {VK_RETURN, VK_ESCAPE, VK_BACK, VK_CONTROL, VK_LBUTTON}) down |= GetAsyncKeyState(k) < 0;
+    down |= REN_PADS() != 0;
     if (s != CLOSED || now - close < 200 || (down && now - close < 5000)) { V.blockGameInput(1 | 2 | 4); shield::hold(150); }
     else { held = false; shield::down(); }
 }
@@ -386,6 +418,7 @@ static void start(HMODULE vh) {
 #undef GET
     *(void**)&V.nativeInit = (void*)GetProcAddress(vh, "nativeInit"); *(void**)&V.nativeCall = (void*)GetProcAddress(vh, "nativeCall");
     *(void**)&V.createFont = (void*)GetProcAddress(vh, "createFont"); *(void**)&V.drawTextFont = (void*)GetProcAddress(vh, "drawTextFont"); *(void**)&V.getTextWidthFont = (void*)GetProcAddress(vh, "getTextWidthFont");
+    *(void**)&V.getPadState = (void*)GetProcAddress(vh, "getPadState");
     *(void**)&V.drawPoly = (void*)GetProcAddress(vh, "drawPoly");
     if (miss) { say("rename: this ViceHook has no %s: RENAME stays as it was", miss); return; }
     __try { if (memcmp(g_game + R_SETNAME, S_SET, 7) || memcmp(g_game + R_SETNUM, S_SET, 7)) { say("rename: engine code not as expected: RENAME stays as it was"); return; } }

@@ -30,7 +30,9 @@ static bool from_game(void* ret) { return (u64)ret >= g_lo && (u64)ret < g_hi; }
 static unsigned (WINAPI* o_count)(void*) = 0; static unsigned (WINAPI* o_keys)(void*, unsigned, void*) = 0; static bool (WINAPI* o_pad)(void*, unsigned*) = 0;
 static unsigned WINAPI h_count(void* s) { return from_game(_ReturnAddress()) && active() ? 0 : o_count(s); }
 static unsigned WINAPI h_keys(void* s, unsigned n, void* out) { return from_game(_ReturnAddress()) && active() ? 0 : o_keys(s, n, out); }
-static bool WINAPI h_pad(void* s, unsigned* st) { bool g = from_game(_ReturnAddress()); bool r = o_pad(s, st); if (r && st && g && active()) memset(st, 0, 28); return r; }
+static volatile LONG64 g_a = 0, g_b = 0;  // when a pad last had A / Cross and B / Circle down: once hidden from the game, nobody else can tell
+static void saw(unsigned buttons) { const LONG64 now = (LONG64)GetTickCount64(); if (buttons & 4) InterlockedExchange64(&g_a, now); if (buttons & 8) InterlockedExchange64(&g_b, now); }
+static bool WINAPI h_pad(void* s, unsigned* st) { bool g = from_game(_ReturnAddress()); bool r = o_pad(s, st); if (r && st && g && active()) { saw(st[0]); memset(st, 0, 28); } return r; }
 
 struct Slot { void** at; void* mine; void** orig; const char* name; bool in; };
 static Slot g_s[7]; static int g_n = 0;

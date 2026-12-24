@@ -80,8 +80,8 @@ lowering it, read the warning above. Only want the free names? Use saved_outfits
 Wardrobe > Outfits > Saved Outfits, pick an outfit, press RENAME, type, then:
 
 ```
-Enter    save the name
-Esc      cancel
+Enter    save the name    (controller: A / Cross)
+Esc      cancel           (controller: B / Circle)
 empty    back to "Outfit 1, 2, 3..."
 ```
 
@@ -137,7 +137,8 @@ says so in the log.
 ## Known limits
 
   * Only works with game version 1.0.2.1.
-  * The controller buttons do not work in the RENAME window: use Enter and Esc.
+  * On a controller, A / Cross and B / Circle close the RENAME window, but the name
+    is typed on the keyboard, and the window only shows Enter and Esc.
   * Other mods still see the keys you type in the RENAME window: a mod with a
     letter as its shortcut may react.
   * Mods that change the wardrobe's saved outfits, or the "shared" script in the
