@@ -27,7 +27,7 @@ static struct {
     void (*drawPoly)(const float*, int, uint32_t);  // may be missing: square keys
 } V;
 bool g_on = true; static HMODULE g_self = 0;
-static volatile LONG g_ready = 0;
+static volatile LONG g_ready = 0;  // ViceHook runs our loop: the box can open
 
 // ---- names file ----
 struct Name { u32 key; std::string text; };
@@ -355,6 +355,7 @@ static void missing() {
     static bool told[2] = {false, false};
     for (int i = 0; i < 2; i++) if (g_shown[i] && !told[i]) { told[i] = true; say("rename: %s asked for a name of ours (%08X)", i ? "a script" : "a menu", g_last); }
 }
+// A text of the game may be unreadable: on some setups VISE finds its code changed and gives none. The box then does without.
 static bool label_exists(u32 k) { char b[16]; return V.textLabelGet(k, b, sizeof b) > 0; }
 static std::string game_text(u32 k, const char* none) { char b[128]; return V.textLabelGet(k, b, sizeof b) > 0 && b[0] ? b : none; }
 static void begin() {
@@ -364,7 +365,9 @@ static void begin() {
     g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; g_up = 0; g_armed = false; memset(g_fresh, 0, sizeof g_fresh);
     char b[256] = ""; const char* t = find(g_was); if (!t && g_was != GENERIC && V.textLabelGet(g_was, b, sizeof b) > 0) t = b;
     if (t) g_text = clean(wide(t)); g_caret = g_text.size(); g_all = !g_text.empty();
-    g_start = g_text; g_known = !g_text.empty() || g_was == GENERIC;  // else its name is lost: Enter gives it a number again
+    // empty for one of our names: the text is lost, Enter gives the outfit a number again. For a name of the game: just not readable here, leave it
+    g_start = g_text; g_known = !g_text.empty() || (g_was & 0xFFFF0000) != KEY;
+    static bool told = false; if (!told && !label_exists(GENERIC)) { told = true; say("rename: the game's texts are not readable here: its own names show as an empty box"); }
     shield::hold(300); int n = shield::up(g_game); say("rename: box opened, %d input functions held", n);
     InterlockedExchange(&g_state, OPEN);
 }
@@ -384,12 +387,7 @@ static void finish() {
 }
 static void tick() {
     static ULONGLONG close = 0; static bool held = false; LONG s = g_state; ULONGLONG now = GetTickCount64();
-    if (!g_ready) {  // ready once the game answers for one of its own names
-        static ULONGLONG last = 0, t0 = now; static bool told = false; if (now - last < 1000) return; last = now;
-        if (g_game && label_exists(0xA1C4C511) && label_exists(0x740DD39B)) { g_ready = 1; say("rename: ready"); }
-        else if (!told && now - t0 > 300000) { told = true; say("rename: the game's texts are not readable: RENAME stays as it was"); }
-        return;
-    }
+    if (!g_ready) { g_ready = 1; say("rename: ready"); }
     if (s == ASKED) { begin(); s = OPEN; held = true; }
     if (s != CLOSED && now - (ULONGLONG)g_poll > 5000) { say("rename: the menu is gone, box closed"); InterlockedExchange(&g_state, CLOSED); s = CLOSED; }
     if (s == OPEN) pad_step(now);

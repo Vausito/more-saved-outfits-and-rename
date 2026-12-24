@@ -389,7 +389,7 @@ static int state(const u8* base, const Script& s) {
     for (int b = s.first; b < s.first + s.count; b++) { int x = look(base, g_blocks[b]); if (!x) return 0; if (x == 1) o++; else c++; }
     return !c ? 1 : !o ? 2 : 3;
 }
-static u8* g_at[NS]; static DWORD g_since[NS]; static bool g_done[NS];
+static u8* g_at[NS]; static DWORD g_since[NS]; static bool g_done[NS], g_seen[NS];  // seen: found at least once
 
 // Looks for the missing scripts at every multiple of `step` in [a, end). Only pages already in RAM are read (reading the others
 // would make the game use more memory).
@@ -401,7 +401,7 @@ static void search(u64 a, u64 end, u64 step) {
                 int s = who[i]; const Block& b = g_blocks[g_scripts[s].first]; u8 q[16];
                 if (g_at[s] || !w[i].VirtualAttributes.Valid || !peek(w[i].VirtualAddress, q, 16) || fnv(q, 16) != b.pre) continue;
                 u8* base = (u8*)w[i].VirtualAddress - b.at;
-                if (state(base, g_scripts[s]) == 1) { g_at[s] = base; g_since[s] = GetTickCount(); say("script %s found at %p", g_scripts[s].name, base); }
+                if (state(base, g_scripts[s]) == 1) { g_at[s] = base; g_seen[s] = true; g_since[s] = GetTickCount(); say("script %s found at %p", g_scripts[s].name, base); }
             }
         n = 0; if (++batches % 64 == 0) Sleep(1);
     };
@@ -474,7 +474,7 @@ static DWORD WINAPI worker(LPVOID) {
     DWORD t0 = GetTickCount(), scan = 0; bool warned = false;
     for (;; Sleep(100)) {
         DWORD now = GetTickCount();
-        if (!g_fills) continue;  // scripts are only changed once the engine has the slots
+        if (!g_fills) { t0 = now; continue; }  // scripts are only changed once the engine has the slots
         for (int s = 0; s < NS; s++) if (g_at[s]) {
             if (!g_extra) { if (!look(g_at[s], g_blocks[0])) g_at[s] = 0; continue; }  // 10 outfits: only the RENAME button changes
             int e = state(g_at[s], g_scripts[s]);
@@ -486,16 +486,16 @@ static DWORD WINAPI worker(LPVOID) {
         }
         ren::watch(g_at[0], !g_extra || g_done[0]);
         const int ns = g_extra ? NS : 1; bool missing = false; for (int s = 0; s < ns; s++) missing |= !g_at[s];
-        // scripts are loaded in the game's resource memory, at round addresses; now and then, look everywhere in it
-        // where that memory is depends on the runner (LMB 0x23..., VODKA 0x27... or 0x1D...): around a script already found, else
-        // the usual places first, then everywhere at 1 MB steps
+        // where the scripts are depends on the runner (LMB 0x23..., VODKA 0x27... or 0x1D..., larp 1.4 0xA7E210000: not at a round
+        // address, and another one at each start): around a script already found, else the usual places first, then everywhere.
+        // Always at 64 KB steps, the smallest one between two allocations (1.1.1 went everywhere at 1 MB steps, and missed them)
         static DWORD wide = 0, fine = 0; if (!fine) { fine = now; wide = now - 12000; }
         u64 lo = 0x1000000000ULL, hi = 0x4000000000ULL;
         for (int s = 0; s < ns; s++) if (g_at[s]) { u64 a = (u64)g_at[s]; lo = a > 0x810000000ULL ? a - 0x800000000ULL : 0x10000; hi = a + 0x800000000ULL; break; }
         if (missing && now - scan >= (now - t0 < 300000 ? 3000u : 20000u)) { search(lo, hi, 0x10000); scan = GetTickCount(); }
-        if (!g_at[0] && now - wide >= (now - t0 < 300000 ? 15000u : 60000u)) { search(0x10000, 0x7FFFFFFF0000ULL, 0x100000); wide = GetTickCount(); }
+        if (missing && now - wide >= (now - t0 < 300000 ? 15000u : 60000u)) { search(0x10000, 0x7FFFFFFF0000ULL, 0x10000); wide = GetTickCount(); }
         if (missing && g_at[0] && now - fine >= 180000) { search(lo, hi, 0x1000); fine = GetTickCount(); }
-        if (!warned && now - t0 > 240000) for (int s = 0; s < ns; s++) if (!g_at[s]) { warned = true; say("script %s not found after 4 minutes", g_scripts[s].name); }
+        if (!warned && now - t0 > 240000) { warned = true; for (int s = 0; s < ns; s++) if (!g_seen[s]) say("script %s not found after 4 minutes", g_scripts[s].name); }
         static DWORD row = 0; if (now - row > 1000 && g_done[0] && g_done[1]) { row = now; rows(); }  // rows last: everything behind them is ready
         static bool asked = false; if (g_asked && !asked) { asked = true; say("menu: the game asked for our rows"); }
         static DWORD ask = 0; if (now - ask > 3000) { ask = now; asked_report(); }
@@ -510,7 +510,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         char* s = strrchr(g_dir, '\\'); if (s) s[1] = 0;
         snprintf(g_log, sizeof g_log, "%ssaved_outfits.log", g_dir);
         ren::g_self = h; load_settings(); prepare();
-        say("More Saved Outfits and Rename 1.1.1 loaded: %d saved outfits per character", g_total);
+        say("More Saved Outfits and Rename 1.2.0 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;

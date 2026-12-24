@@ -4,7 +4,7 @@ GTA VI single-player mod (VISE plugin), for game v1.0.2.1.
 
 ![More Saved Outfits and Rename](screenshots/cover.png)
 
-**Download:** see [Releases](../../releases) (`More-Saved-Outfits-and-Rename-1.1.1.zip`, with checksums).
+**Download:** see [Releases](../../releases) (`More-Saved-Outfits-and-Rename-1.2.0.zip`, with checksums).
 
 ![Saved Outfits menu: typed names, 31/31 outfits created](screenshots/saved-outfits.jpg)
 
@@ -32,13 +32,13 @@ saves. Back up your save before installing, and before removing.
 ## Requirements
 
   * GTA VI v1.0.2.1, played on PC with a runner that loads VISE.
-  * VISE with its ViceHook.dll (it is in the VISE package). Tested with VISE 0.9.0
-    and 0.9.7. The Luau runtime is not needed.
+  * VISE with its ViceHook.dll (it is in the VISE package). Tested with VISE 0.9.0,
+    0.9.7 and 0.9.8. The Luau runtime is not needed.
   * A keyboard, to type names.
   * Your own copy of the game.
 
-Tested in game on LMB and VODKA. Not tested on other runners yet: feedback
-welcome.
+Tested in game on LMB, VODKA and larp 1.4. Not tested on other runners yet:
+feedback welcome.
 
 ## Install
 
@@ -141,6 +141,13 @@ says so in the log.
     is typed on the keyboard, and the window only shows Enter and Esc.
   * Other mods still see the keys you type in the RENAME window: a mod with a
     letter as its shortcut may react.
+  * Known problem: with frame generation on, and no other mod that draws through
+    VISE (Kerosene and Hair Control do), the RENAME window can be invisible and
+    still hold your keys. Esc should close it (not tested in game). If you get
+    this, set rename=0: RENAME then opens the game's own list of names.
+  * On some setups VISE cannot read the game's texts. An outfit with one of the
+    game's ready-made names then opens with an empty box: type a name, or press
+    Enter to leave it as it is.
   * Mods that change the wardrobe's saved outfits, or the "shared" script in the
     same places, may conflict. Tested together with Extended Trunk Outfits,
     Kerosene, Wardrobe Studio 1.0.8 (needs version 1.0.1 or newer of this mod) and
@@ -158,7 +165,8 @@ the original bytes (to recognise each place) and the bytes the mod writes.
 ## Thanks
 
 To JGtm, for the RENAME window in the game's language, for the fixes to accents,
-Caps Lock and Ctrl+V, and for the idea of giving it the look of the game's menus.
+Caps Lock and Ctrl+V, for the idea of giving it the look of the game's menus, and
+for the controller buttons (#7) and keeping the name when nothing changed (#8).
 
 To WorstPirateYouEverSeen, for the report and logs on ExtendedShops (#6).
 
