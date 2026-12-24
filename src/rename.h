@@ -109,6 +109,7 @@ static bool used(u32* k, int* n, int cap) {  // every label of ours in the stora
 enum { CLOSED, ASKED, OPEN, READY, CANCEL };
 static volatile LONG g_state = CLOSED, g_draw = 0; static volatile LONG64 g_poll = 0;
 static u32 g_who = 0, g_slot = 0, g_was = 0, g_new = 0;
+static std::wstring g_start; static bool g_known = false;  // the text the box opened with, and whether that is what the outfit is called
 static std::wstring g_text; static size_t g_caret = 0; static bool g_all = false; static wchar_t g_dead = 0; static bool g_fresh[256];
 
 static bool open(u32 who, u32 item) {  // game thread: RENAME pressed
@@ -333,12 +334,14 @@ static void begin() {
     g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; memset(g_fresh, 0, sizeof g_fresh);
     char b[256] = ""; const char* t = find(g_was); if (!t && g_was != GENERIC && V.textLabelGet(g_was, b, sizeof b) > 0) t = b;
     if (t) g_text = clean(wide(t)); g_caret = g_text.size(); g_all = !g_text.empty();
+    g_start = g_text; g_known = !g_text.empty() || g_was == GENERIC;  // else its name is lost: Enter gives it a number again
     shield::hold(300); int n = shield::up(g_game); say("rename: box opened, %d input functions held", n);
     InterlockedExchange(&g_state, OPEN);
 }
 static void finish() {
-    std::wstring t = clean(g_text); std::string u = utf8(t); const char* old = find(g_was);
-    if (g_done == 2 || (old && u == old)) { g_done = 0; InterlockedExchange(&g_state, CANCEL); return; }
+    std::wstring t = clean(g_text); std::string u = utf8(t);
+    // same text: leave the outfit alone. A name of the game would stop following its language, "Outfit 5" could become "Outfit 2"
+    if (g_done == 2 || (g_known && t == g_start)) { g_done = 0; InterlockedExchange(&g_state, CANCEL); return; }
     if (t.empty()) g_new = GENERIC;
     else {
         u32 held[128]; int n = 0; if (g_game && used(held, &n, 128)) for (int i = 0; i < n; i++) g_next = std::max(g_next, held[i] + 1);  // even if the names file was lost
