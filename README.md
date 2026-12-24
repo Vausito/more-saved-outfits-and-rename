@@ -141,10 +141,6 @@ says so in the log.
     is typed on the keyboard, and the window only shows Enter and Esc.
   * Other mods still see the keys you type in the RENAME window: a mod with a
     letter as its shortcut may react.
-  * Known problem: with frame generation on, and no other mod that draws through
-    VISE (Kerosene and Hair Control do), the RENAME window can be invisible and
-    still hold your keys. Esc should close it (not tested in game). If you get
-    this, set rename=0: RENAME then opens the game's own list of names.
   * On some setups VISE cannot read the game's texts. An outfit with one of the
     game's ready-made names then opens with an empty box: type a name, or press
     Enter to leave it as it is.
